@@ -2297,7 +2297,8 @@ window.Crs = (function () {
   const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const COLS = [['ts', 'Timestamp'], ['year', 'Year'], ['month', 'Month']].concat(LOC.map(function (k) { return [k, k[0].toUpperCase() + k.slice(1)]; }),
     [['courseType', 'Course Type'], ['courseName', 'Course Name'], ['remark', 'Remark']], INP.map(function (x) { return [x[0], x[1]]; }),
-    [['shobaName', 'Shobajat Courses'], ['muallimZimmedari', 'Muallim Zimmedari'], ['submittedBy', 'Submitted By'], ['status', 'Status']]);
+    [['shobaName', 'Shobajat Courses'], ['muallimZimmedari', 'Muallim Zimmedari'], ['submittedBy', 'Submitted By'], ['status', 'Status'],
+    ['revStateAt', 'Reviewed By State At'], ['revState', 'Reviewed By State'], ['revRegionAt', 'Reviewed By Region At'], ['revRegion', 'Reviewed By Region'], ['apprAt', 'Approved At'], ['apprBy', 'Approved By']]);
   const FLT = [['region', 'fRegion'], ['state', 'fState'], ['division', 'fDivision'], ['district', 'fDistrict'], ['courseType', 'fType'], ['courseName', 'fName'], ['shobaName', 'fShoba'], ['muallimZimmedari', 'fMuallim'], ['remark', 'fRemark'], ['year', 'fYear'], ['month', 'fMonth'], ['status', 'fStatus']];
   const FLT_LABEL = { fType: 'Course Type', fName: 'Course Name', fShoba: 'Shobajat Courses', fMuallim: 'Muallim Zimmedari', fRemark: 'Remark', fYear: 'Year', fMonth: 'Month', fStatus: 'Status' };
   const charts = {};
@@ -2331,7 +2332,7 @@ window.Crs = (function () {
     ct = N(ct); cn = N(cn); const n = parseInt(sh, 10);
     if (ct === N(NOC)) return 'No Course';
     const ft = ct.indexOf('full') >= 0;
-    if (ft && cn.indexOf('7 day') >= 0 && cn.indexOf('faizan') >= 0 && cn.indexOf('namaz') >= 0) { if (n === 0) return 'Qafila'; if (n >= 1 && n <= 11) return 'Course Cancle/ Qafila Hua'; if (n >= 12 && n <= 14) return 'Course Shumar Nahi kiya gaya'; return 'Course'; }
+    if (ft && cn.indexOf('7 day') >= 0 && cn.indexOf('faizan') >= 0 && cn.indexOf('namaz') >= 0) { if (n >= 0 && n <= 11) return 'Course Cancle/ Qafila Hua'; if (n >= 12 && n <= 14) return 'Course Shumar Nahi kiya gaya'; return 'Course'; }
     if (ft && cn.indexOf('63 day') >= 0 && cn.indexOf('madani') >= 0) { if (n === 0) return '63 Din Course Mukhtaflif Report'; return 'Course'; }
     return 'Course';
   }
@@ -4207,7 +4208,7 @@ function createServer(DB, env) {
   const CRS_SEL = ['courseType', 'courseName', 'shobaName', 'muallimZimmedari'];
   const CRS_TXT = ['startDate', 'endDate', 'muallimName', 'courseKaAddress'];
   const CRS_NUM = ['zimmedari', 'shuraka', 'qafila3', 'shuraka2', 'qafila12', 'shuraka3', 'mah12', 'nekTaqseem', 'nekWasool', 'azkar', 'jamiatul', 'imamat', 'madrasa', 'aamdan', 'kharch'];
-  const CRS_FIELDS = ['country'].concat(CRS_LOC, ['year', 'month'], CRS_SEL, CRS_TXT, CRS_NUM, ['remark', 'submittedBy', 'status', 'approver', 'reviewedBy', 'reviewedAt']);
+  const CRS_FIELDS = ['country'].concat(CRS_LOC, ['year', 'month'], CRS_SEL, CRS_TXT, CRS_NUM, ['remark', 'submittedBy', 'status', 'approver', 'reviewedBy', 'reviewedAt', 'revStateAt', 'revState', 'revRegionAt', 'revRegion', 'apprAt', 'apprBy']);
 
   function crsRemark(ct, cn, sh) {
     ct = normalize(ct); cn = normalize(cn);
@@ -4215,8 +4216,7 @@ function createServer(DB, env) {
     if (ct === normalize(CRS_NOC)) return 'No Course';
     const ft = ct.indexOf('full') >= 0;
     if (ft && cn.indexOf('7 day') >= 0 && cn.indexOf('faizan') >= 0 && cn.indexOf('namaz') >= 0) {
-      if (n === 0) return 'Qafila';
-      if (n >= 1 && n <= 11) return 'Course Cancle/ Qafila Hua';
+      if (n >= 0 && n <= 11) return 'Course Cancle/ Qafila Hua';
       if (n >= 12 && n <= 14) return 'Course Shumar Nahi kiya gaya';
       return 'Course';
     }
@@ -4446,6 +4446,7 @@ function createServer(DB, env) {
       const rows = (await DB.listDocs('CourseData')).map(function (x) {
         const o = Object.assign({ id: x.id, ts: x.data.ts || '', seq: x.data.seq || 0 }, crsToDoc(x.data));
         o.status = o.status || 'Approved';
+        if (normalize(o.courseType) !== normalize(CRS_NOC)) o.remark = crsRemark(o.courseType, o.courseName, o.shuraka);
         return o;
       }).filter(function (r) { return crsInScope(session, r) && (!(session.crsMuallim && session.crsMuallim.length) || session.crsMuallim.some(function (m) { return mzKey(m) === mzKey(r.muallimZimmedari); })) && crsTypeOk(session, r.courseType); });
       rows.sort(function (a, b) { return b.seq - a.seq; });
@@ -4469,7 +4470,12 @@ function createServer(DB, env) {
     if ((r.status || 'Approved') !== 'Pending') return crsFail('Ye entry ab Pending nahi hai.');
     if (!session.level || normalize(r.approver) !== normalize(session.level)) return crsFail('Unauthorized: Is entry ko approve/reject karne ka haq sirf uske Boss level ko hai.');
     if (!crsInScope(session, r)) return crsFail('Aap sirf apne scope ki entry review kar sakte hain.');
-    await DB.updateDoc('CourseData', id, { status: decision === 'approve' ? 'Approved' : 'Rejected', reviewedBy: session.userId, reviewedAt: fmtTs(env.now()) });
+    const nowTs = fmtTs(env.now()), who = session.userId || '';
+    const upd = { status: decision === 'approve' ? 'Approved' : 'Rejected', reviewedBy: who, reviewedAt: nowTs };
+    if (session.level === 'state') { upd.revState = who; upd.revStateAt = nowTs; }
+    if (session.level === 'region') { upd.revRegion = who; upd.revRegionAt = nowTs; }
+    if (decision === 'approve') { upd.apprBy = who; upd.apprAt = nowTs; }
+    await DB.updateDoc('CourseData', id, upd);
     return { success: true, message: 'Entry ' + (decision === 'approve' ? 'Approve' : 'Reject') + ' ho gayi.' };
   }
 
