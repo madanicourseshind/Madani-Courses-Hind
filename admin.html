@@ -2458,10 +2458,13 @@ window.Crs = (function () {
   }
 
   function renderDash(keep) {
-    FLT.forEach(function (f) {
+    const upSel = {};
+    FLT.forEach(function (f, fi) {
       const s = $c(f[1]), c = (keep && keep[f[1]]) || s.value;
-      fill(s, (f[1] === 'fMuallim' && !isAdm() && (S.mzA || []).length) ? S.mzA.slice().sort() : S.rows.map(function (r) { return r[f[0]]; }).filter(Boolean).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(), c);
+      const base = fi < 4 ? S.rows.filter(function (r) { return Object.keys(upSel).every(function (k) { return r[k] === upSel[k]; }); }) : S.rows;
+      fill(s, (f[1] === 'fMuallim' && !isAdm() && (S.mzA || []).length) ? S.mzA.slice().sort() : base.map(function (r) { return r[f[0]]; }).filter(Boolean).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(), c);
       s.options[0].text = 'All';
+      if (fi < 4 && s.value) upSel[f[0]] = s.value;
     });
     const hideN = isAdm() ? 0 : ({ state: 1, division: 2, quick: 3, district: 3, alaqa: 4 })[S.level] || 0;
     LOC.forEach(function (k, i) {
@@ -2536,9 +2539,9 @@ window.Crs = (function () {
     });
 
     ['xl', 'pf', 'it', 'csv'].forEach(function (i) { $c(i).classList.toggle('d-none', !canExport()); });
-    const pend = S.rows.filter(canReview).length;
-    $c('apb').classList.toggle('d-none', !pend);
-    if (pend) $c('apb').innerHTML = '&#9203; <b>' + pend + '</b> Courses entry aapke Approve/Reject ke intezar me hain (Status column dekhein).';
+    const pend = S.rows.filter(canReview).length, pendAll = S.level === 'country' ? S.rows.filter(function (r) { return r.status === 'Pending'; }).length : 0;
+    $c('apb').classList.toggle('d-none', !(pend || pendAll));
+    if (pend || pendAll) $c('apb').innerHTML = '&#9203; <b>' + (pendAll || pend) + '</b> Courses entry aapke Approve/Reject ke intezar me hain (Status column dekhein).' + (pendAll ? ' <button type="button" class="btn btn-sm btn-success py-0 ms-2" onclick="Crs.approveAll()">&#10003; Sab Approve (One Click)</button>' : '');
 
     $c('th').innerHTML = '<tr>' + (isAdm() ? '<th><input type="checkbox" id="c_selAll" onchange="Crs.selAll(this.checked)" title="Is page ki sab select"></th>' : '') + COLS.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '<th>Action</th></tr>';
     S.tr = rows; S.pg = 1; drawTable();
@@ -2582,6 +2585,10 @@ window.Crs = (function () {
   async function review(id, dec) {
     if (!confirm(dec === 'approve' ? 'Is entry ko Approve karein?' : 'Is entry ko Reject karein?')) return;
     try { const r = await call('reviewCourse', id, dec); alert(r.message); loadRows(); } catch (e) { alert('Error: ' + e.message); }
+  }
+  async function approveAll() {
+    if (!confirm('Aapke scope ki sab Pending Courses entries ek sath Approve ho jayengi. Aage badhein?')) return;
+    try { const r = await call('approveAllCourses'); alert(r.message); loadRows(); } catch (e) { alert('Error: ' + e.message); }
   }
   async function delR(id) {
     if (!canMod() || !confirm('Is entry ko delete karein?')) return;
@@ -2752,7 +2759,7 @@ window.Crs = (function () {
 
   function exportList(h, rs, n, t) { t === 'p' ? pdf(h, rs, n, h[0]) : xls(h, rs, n); }
 
-  return { tab: tab, sel: sel, selAll: selAll, exportList: exportList, init: init, refresh: refresh, reset: reset, review: review, delR: delR, editR: editR, expL: expL, rgShare: rgShare };
+  return { tab: tab, sel: sel, selAll: selAll, exportList: exportList, init: init, refresh: refresh, reset: reset, review: review, approveAll: approveAll, delR: delR, editR: editR, expL: expL, rgShare: rgShare };
 })();
 
 /* ===== Sidebar navigation (purane upar wale tabs ki jagah) ===== */
@@ -3483,6 +3490,7 @@ function createServer(DB, env) {
       const div = session.division || (e && e.division) || '';
       return div ? 'Quick link (' + div + ')' : 'Quick link';
     }
+    if (session.level === 'country' && session.userId) return session.userId;
     if (session.level === 'region' && session.region) return 'Region (' + session.region + ')';
     if (session.level === 'state' && session.state) return 'State (' + session.state + ')';
     if (session.level) return capFirst(session.level);
@@ -4253,6 +4261,8 @@ function createServer(DB, env) {
 
   function crsApproval(session, c) {
     if (isAdmin(session)) return { status: 'Approved', approver: '' };
+    if (session.level === 'state') return { status: 'Pending', approver: 'region', stateAuto: true };
+    if (session.level === 'country' || session.level === 'region') return { status: 'Approved', approver: '', auto: true };
     const m = {
       quick: ['crsApprovalQuick', 'state'], division: ['crsApprovalDiv', 'state'],
       state: ['crsApprovalState', 'region'], region: ['crsApprovalReg', 'country']
@@ -4269,6 +4279,7 @@ function createServer(DB, env) {
       const d = session.division || (e && e.division) || '';
       return d ? 'Quick link (' + d + ')' : 'Quick link';
     }
+    if (L === 'country' && session.userId) return session.userId;
     if (L && session[L]) return capFirst(L) + ' (' + session[L] + ')';
     return L ? capFirst(L) : 'Unknown';
   }
@@ -4415,6 +4426,8 @@ function createServer(DB, env) {
       doc.remark = crsRemark(doc.courseType, doc.courseName, doc.shuraka);
       const appr = crsApproval(session, controls);
       doc.status = appr.status; doc.approver = appr.approver; doc.reviewedBy = ''; doc.reviewedAt = '';
+      if (appr.stateAuto) { doc.revState = session.userId || ''; doc.revStateAt = fmtTs(env.now()); }
+      if (appr.auto) { doc.apprBy = session.userId || ''; doc.apprAt = fmtTs(env.now()); }
 
       const pendMsg = appr.status === 'Pending' ? ' Approval Pending hai: ' + capFirst(appr.approver) + ' level ke approve karne ke baad hi Approved dikhegi.' : '';
       if (editId) {
@@ -4477,6 +4490,16 @@ function createServer(DB, env) {
     if (decision === 'approve') { upd.apprBy = who; upd.apprAt = nowTs; }
     await DB.updateDoc('CourseData', id, upd);
     return { success: true, message: 'Entry ' + (decision === 'approve' ? 'Approve' : 'Reject') + ' ho gayi.' };
+  }
+
+  async function approveAllCourses(token) {
+    const session = validateSession(token);
+    if (!session) return crsFail('Session expire ho gaya.');
+    if (session.level !== 'country') return crsFail('Unauthorized: Ye option sirf Country level user ke liye hai.');
+    const nowTs = fmtTs(env.now()), who = session.userId || '';
+    const docs = (await DB.listDocs('CourseData')).filter(function (x) { return (x.data.status || 'Approved') === 'Pending' && crsInScope(session, x.data); });
+    for (let i = 0; i < docs.length; i++) await DB.updateDoc('CourseData', docs[i].id, { status: 'Approved', reviewedBy: who, reviewedAt: nowTs, apprBy: who, apprAt: nowTs });
+    return { success: true, count: docs.length, message: docs.length + ' entries Approve ho gayi.' };
   }
 
   async function deleteCourse(token, id) {
@@ -4849,7 +4872,7 @@ function createServer(DB, env) {
     getDropdownData, saveData, deleteRecord, reviewRecord,
     getDashboardData, generateEntryLink, resolveEntryLink,
     isFirstRun, importTaqarrur, importUsers, importData,
-    getTaqarrurTree, viewAsUser, getCourseMaster, saveCourseMaster, importCourseMaster, setCourseYears, saveCourse, getCourseDashboard, reviewCourse, deleteCourse, deleteCourses, generateCourseLink, importCourseData, clearAppointmentData, clearData, dmTaqList, dmTaqSave, dmTaqDelete, dmDataList, dmDataSave, dmDataDelete, getApptRoles, saveApptRoles, getAccessMatrix, setAccessKeys,
+    getTaqarrurTree, viewAsUser, getCourseMaster, saveCourseMaster, importCourseMaster, setCourseYears, saveCourse, getCourseDashboard, reviewCourse, approveAllCourses, deleteCourse, deleteCourses, generateCourseLink, importCourseData, clearAppointmentData, clearData, dmTaqList, dmTaqSave, dmTaqDelete, dmDataList, dmDataSave, dmDataDelete, getApptRoles, saveApptRoles, getAccessMatrix, setAccessKeys,
     listUsers, saveUser, deleteUser,
     // testing / internal
     _internal: { getSetting, putSetting, normalize, parseDelimited, parseTaqarrurValues, fmtTs, sessions, getTaqarrurRows, resolveScope }
