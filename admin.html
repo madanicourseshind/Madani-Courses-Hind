@@ -2539,7 +2539,7 @@ window.Crs = (function () {
     });
 
     ['xl', 'pf', 'it', 'csv'].forEach(function (i) { $c(i).classList.toggle('d-none', !canExport()); });
-    const pend = S.rows.filter(canReview).length, pendAll = S.level === 'country' ? S.rows.filter(function (r) { return r.status === 'Pending'; }).length : 0;
+    const pend = S.rows.filter(canReview).length, pendAll = S.level === 'country' ? pend : 0;
     $c('apb').classList.toggle('d-none', !(pend || pendAll));
     if (pend || pendAll) $c('apb').innerHTML = '&#9203; <b>' + (pendAll || pend) + '</b> Courses entry aapke Approve/Reject ke intezar me hain (Status column dekhein).' + (pendAll ? ' <button type="button" class="btn btn-sm btn-success py-0 ms-2" onclick="Crs.approveAll()">&#10003; Sab Approve (One Click)</button>' : '');
 
@@ -2547,7 +2547,7 @@ window.Crs = (function () {
     S.tr = rows; S.pg = 1; drawTable();
   }
 
-  function cell(r, k) { if (k === 'startDate' || k === 'endDate') return esc(fmtD(r[k])); return k === 'status' ? '<span class="crs-badge ' + esc(r.status) + '">' + esc(r.status) + '</span>' : esc(r[k]); }
+  function cell(r, k) { if (k === 'startDate' || k === 'endDate') return esc(fmtD(r[k])); return k === 'status' ? '<span class="crs-badge ' + esc(r.status) + '">' + esc(r.status) + (r.status === 'Pending' && r.approver ? ' (' + esc(r.approver.charAt(0).toUpperCase() + r.approver.slice(1)) + ')' : '') + '</span>' : esc(r[k]); }
   function drawTable() {
     const m = canMod(), q = N($c('sq').value), ps = +$c('ps').value;
     const all = S.tr.filter(function (r) { return !q || COLS.some(function (c) { return N(r[c[0]]).indexOf(q) >= 0; }); });
@@ -4483,13 +4483,17 @@ function createServer(DB, env) {
     if ((r.status || 'Approved') !== 'Pending') return crsFail('Ye entry ab Pending nahi hai.');
     if (!session.level || normalize(r.approver) !== normalize(session.level)) return crsFail('Unauthorized: Is entry ko approve/reject karne ka haq sirf uske Boss level ko hai.');
     if (!crsInScope(session, r)) return crsFail('Aap sirf apne scope ki entry review kar sakte hain.');
-    const nowTs = fmtTs(env.now()), who = session.userId || '';
-    const upd = { status: decision === 'approve' ? 'Approved' : 'Rejected', reviewedBy: who, reviewedAt: nowTs };
-    if (session.level === 'state') { upd.revState = who; upd.revStateAt = nowTs; }
-    if (session.level === 'region') { upd.revRegion = who; upd.revRegionAt = nowTs; }
-    if (decision === 'approve') { upd.apprBy = who; upd.apprAt = nowTs; }
+    const nowTs = fmtTs(env.now()), who = session.userId || '', lv = session.level, ok = decision === 'approve';
+    const upd = { reviewedBy: who, reviewedAt: nowTs };
+    if (lv === 'state') { upd.revState = who; upd.revStateAt = nowTs; }
+    if (lv === 'region') { upd.revRegion = who; upd.revRegionAt = nowTs; }
+    let next = '';
+    if (!ok) upd.status = 'Rejected';
+    else if (lv === 'state') { upd.status = 'Pending'; upd.approver = 'region'; next = 'Ab ye Region ke approve ke liye gayi.'; }
+    else if (lv === 'region') { upd.status = 'Pending'; upd.approver = 'country'; next = 'Ab ye Country (India) ke approve ke liye gayi.'; }
+    else { upd.status = 'Approved'; upd.apprBy = who; upd.apprAt = nowTs; }
     await DB.updateDoc('CourseData', id, upd);
-    return { success: true, message: 'Entry ' + (decision === 'approve' ? 'Approve' : 'Reject') + ' ho gayi.' };
+    return { success: true, message: 'Entry ' + (ok ? 'Approve' : 'Reject') + ' ho gayi. ' + next };
   }
 
   async function approveAllCourses(token) {
@@ -4497,7 +4501,7 @@ function createServer(DB, env) {
     if (!session) return crsFail('Session expire ho gaya.');
     if (session.level !== 'country') return crsFail('Unauthorized: Ye option sirf Country level user ke liye hai.');
     const nowTs = fmtTs(env.now()), who = session.userId || '';
-    const docs = (await DB.listDocs('CourseData')).filter(function (x) { return (x.data.status || 'Approved') === 'Pending' && crsInScope(session, x.data); });
+    const docs = (await DB.listDocs('CourseData')).filter(function (x) { return (x.data.status || 'Approved') === 'Pending' && normalize(x.data.approver) === 'country' && crsInScope(session, x.data); });
     for (let i = 0; i < docs.length; i++) await DB.updateDoc('CourseData', docs[i].id, { status: 'Approved', reviewedBy: who, reviewedAt: nowTs, apprBy: who, apprAt: nowTs });
     return { success: true, count: docs.length, message: docs.length + ' entries Approve ho gayi.' };
   }
