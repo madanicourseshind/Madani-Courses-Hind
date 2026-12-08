@@ -553,6 +553,7 @@ body.view-as{ padding-top:40px; }
       <div class="panel"><div class="sec-title">Courses / Shuraka Report</div><div class="crs-eq mt-2" id="c_st"></div><div class="crs-eq" style="margin-bottom:0" id="c_ft"></div></div>
       <div class="panel"><div class="sec-title">Courses ki Output Report Summary</div><div class="crs-eq mt-2" style="margin-bottom:0" id="c_ex"></div></div>
       <div class="panel" data-nocap><div class="sec-title">Pending &amp; Complete Status (Region, State, Division, District)</div><div class="crs-eq mt-2" style="margin-bottom:0" id="c_cv"></div><button type="button" class="btn-save mt-3" style="width:auto;padding:8px 18px" id="c_rb">Monthly Report</button><div id="c_rv" class="d-none"></div></div>
+      <div class="panel" data-nocap><div class="sec-title">Review Status (Region, State, Division, District)</div><div class="crs-eq mt-2" style="margin-bottom:6px" id="c_rs"></div><div id="c_rsn" style="font-size:.78rem;color:#64748B"></div></div>
       <div class="crs-charts"><div class="panel"><div class="crs-ch-h"><span id="c_tc1"></span><button type="button" class="crs-dl" data-c="c1" title="Download image">&#11015;</button></div><canvas id="c_c1"></canvas></div><div class="panel"><div class="crs-ch-h"><span id="c_tc2"></span><button type="button" class="crs-dl" data-c="c2" title="Download image">&#11015;</button></div><canvas id="c_c2"></canvas></div></div>
     </div>
     <div class="panel">
@@ -2443,6 +2444,7 @@ window.Crs = (function () {
     const b = ({ country: 'Country', region: 'Region', state: 'State', division: 'Division', quick: 'Quick' })[S.level];
     return !b || S.ctrl['crsExport' + b] !== 'OFF';
   }
+  const rvLabel = function () { return S.level === 'state' ? 'Review by State' : S.level === 'region' ? 'Review by Region' : 'Approve'; };
   const canReview = function (r) { return r.status === 'Pending' && S.level && N(r.approver) === N(S.level); };
 
   async function loadRows() {
@@ -2493,6 +2495,20 @@ window.Crs = (function () {
     const sel = {}; LOC.forEach(function (k) { sel[k] = $c('f' + k[0].toUpperCase() + k.slice(1)).value; });
     const stx = (S.struct || []).filter(function (r) { return LOC.every(function (k) { return !sel[k] || r[k] === sel[k]; }); });
     const done = {}; ok.forEach(function (r) { done[P(r, LOC)] = 1; });
+    (function () {
+      const b = { sub: 0, st: 0, rg: 0, ap: 0, rej: 0 }, has = {};
+      rows.forEach(function (r) {
+        if (r.status === 'Rejected') { b.rej++; return; }
+        has[P(r, LOC)] = 1;
+        if (r.status === 'Approved') b.ap++;
+        else { const a = N(r.approver); if (a === 'country') { if (r.revRegion) b.rg++; else if (r.revState) b.st++; else b.sub++; } else if (a === 'region') { if (r.revState) b.st++; else b.sub++; } else b.sub++; }
+      });
+      const pd = stx.filter(function (r) { return !has[P(r, LOC)]; }).length, tot = pd + b.sub + b.st + b.rg + b.ap;
+      const pc = function (n) { return (tot ? Math.round(n * 1000 / tot) / 10 : 0) + '% of reports'; };
+      const cd = function (l, n, ac, rgb) { return '<div class="dash-card" style="--ac:' + ac + ';--acr:' + rgb + '"><div class="dash-card-title">' + l + '</div><div class="dash-card-num" style="margin-bottom:8px">' + n + '</div><div class="dash-card-row"><span>' + pc(n) + '</span></div></div>'; };
+      grid($c('rs'), cd('Pending', pd, '#DC2626', '220,38,38') + cd('Submitted', b.sub, '#D97706', '217,119,6') + cd('Reviewed by State', b.st, '#16A34A', '22,163,74') + cd('Reviewed by Region', b.rg, '#0D9488', '13,148,136') + cd('Approved', b.ap, '#65A30D', '101,163,13'), 5);
+      $c('rsn').textContent = 'Pending = jin districts ki entry abhi nahi hui. Baaki cards entries ginte hain, aur ek entry ek hi card me aati hai (Submitted \u2192 Reviewed by State \u2192 Reviewed by Region \u2192 Approved).' + (b.rej ? ' Rejected: ' + b.rej + ' (upar ke cards me shamil nahi).' : '');
+    })();
     S.cvx = {};
     const firstCard = isAdm() ? 0 : ({ state: 1, division: 2, quick: 2, district: 3, alaqa: 3 })[S.level] || 0;
     const mkCards = function (sx, pre) { return LOC.map(function (n, i) {
@@ -2541,7 +2557,7 @@ window.Crs = (function () {
     ['xl', 'pf', 'it', 'csv'].forEach(function (i) { $c(i).classList.toggle('d-none', !canExport()); });
     const pend = S.rows.filter(canReview).length, pendAll = S.level === 'country' ? pend : 0;
     $c('apb').classList.toggle('d-none', !(pend || pendAll));
-    if (pend || pendAll) $c('apb').innerHTML = '&#9203; <b>' + (pendAll || pend) + '</b> Courses entry aapke Approve/Reject ke intezar me hain (Status column dekhein).' + (pendAll ? ' <button type="button" class="btn btn-sm btn-success py-0 ms-2" onclick="Crs.approveAll()">&#10003; Sab Approve (One Click)</button>' : '');
+    if (pend || pendAll) $c('apb').innerHTML = '&#9203; <b>' + (pendAll || pend) + '</b> Courses entry aapke ' + (S.level === 'country' ? 'Approve' : 'Review') + '/Reject ke intezar me hain (Status column dekhein).' + (pendAll ? ' <button type="button" class="btn btn-sm btn-success py-0 ms-2" onclick="Crs.approveAll()">&#10003; Sab Approve (One Click)</button>' : '');
 
     $c('th').innerHTML = '<tr>' + (isAdm() ? '<th><input type="checkbox" id="c_selAll" onchange="Crs.selAll(this.checked)" title="Is page ki sab select"></th>' : '') + COLS.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '<th>Action</th></tr>';
     S.tr = rows; S.pg = 1; drawTable();
@@ -2555,7 +2571,7 @@ window.Crs = (function () {
     const a = (S.pg - 1) * ps, v = all.slice(a, a + ps); S.vis = all; S.pageIds = v.map(function (r) { return r.id; });
     $c('tb').innerHTML = v.map(function (r) {
       let act = '';
-      if (canReview(r)) act += '<button type="button" class="btn btn-sm btn-success py-0" onclick="Crs.review(\'' + r.id + '\',\'approve\')">Approve</button> <button type="button" class="btn btn-sm btn-danger py-0" onclick="Crs.review(\'' + r.id + '\',\'reject\')">Reject</button> ';
+      if (canReview(r)) act += '<button type="button" class="btn btn-sm btn-success py-0" onclick="Crs.review(\'' + r.id + '\',\'approve\')">' + rvLabel() + '</button> <button type="button" class="btn btn-sm btn-danger py-0" onclick="Crs.review(\'' + r.id + '\',\'reject\')">Reject</button> ';
       if (m) act += '<button type="button" class="btn btn-sm py-0" style="background:#C9A227" onclick="Crs.editR(\'' + r.id + '\')">Edit</button> <button type="button" class="btn btn-sm btn-danger py-0" onclick="Crs.delR(\'' + r.id + '\')">Rem</button>';
       return '<tr>' + (isAdm() ? '<td><input type="checkbox" class="c-sel" ' + (S.sel[r.id] ? 'checked ' : '') + 'onchange="Crs.sel(\'' + r.id + '\',this.checked)"></td>' : '') + COLS.map(function (c) { return '<td>' + cell(r, c[0]) + '</td>'; }).join('') + '<td>' + (act || '-') + '</td></tr>';
     }).join('') || '<tr><td>Koi data nahi.</td></tr>';
@@ -2583,7 +2599,7 @@ window.Crs = (function () {
   }
 
   async function review(id, dec) {
-    if (!confirm(dec === 'approve' ? 'Is entry ko Approve karein?' : 'Is entry ko Reject karein?')) return;
+    if (!confirm(dec === 'approve' ? (S.level === 'country' ? 'Is entry ko Approve karein?' : 'Is entry ka Review karke aage bhejein?') : 'Is entry ko Reject karein?')) return;
     try { const r = await call('reviewCourse', id, dec); alert(r.message); loadRows(); } catch (e) { alert('Error: ' + e.message); }
   }
   async function approveAll() {
@@ -4259,10 +4275,34 @@ function createServer(DB, env) {
     return { region: c.crsEditReg, state: c.crsEditState, division: c.crsEditDiv, quick: c.crsEditQuick }[session.level] === 'ON';
   }
 
-  function crsApproval(session, c) {
+  // Jis level par us location ka koi active user nahi, wahan entry nahi rukti; agle level par chali jati hai
+  async function levelHasUser(level, row) {
+    const keys = ['country', 'region', 'state', 'division', 'district', 'alaqa'], li = keys.indexOf(level);
+    const users = await DB.listDocs('User');
+    for (let i = 0; i < users.length; i++) {
+      const u = users[i].data || {}, login = (u.login || '').toString().trim();
+      if (!login || normalize(login) === 'admin' || normalize(u.status) === 'inactive') continue;
+      let sc = null;
+      try { sc = (u.scope && u.scope.country) ? u.scope : await resolveScope(login, u.level); } catch (e) { sc = null; }
+      if (!sc || sc.isAdmin) continue;
+      let lv = -1; keys.forEach(function (k, j) { if (sc[k]) lv = j; });
+      if (lv !== li) continue;
+      if (keys.slice(0, li + 1).every(function (k) { return normalize(sc[k]) === normalize(row[k]); })) return true;
+    }
+    return false;
+  }
+  async function nextApprover(from, row) {
+    const chain = ['state', 'region', 'country'];
+    for (let i = chain.indexOf(from); i < chain.length - 1; i++) if (await levelHasUser(chain[i], row)) return chain[i];
+    return 'country';
+  }
+
+  async function crsApproval(session, c, row) {
     if (isAdmin(session)) return { status: 'Approved', approver: '' };
-    if (session.level === 'state') return { status: 'Pending', approver: 'region', stateAuto: true };
-    if (session.level === 'country' || session.level === 'region') return { status: 'Approved', approver: '', auto: true };
+    if (session.level === 'country') return { status: 'Approved', approver: '', auto: true };
+    if (session.level === 'region') return { status: 'Pending', approver: 'country', regionAuto: true };
+    if (session.level === 'state') return { status: 'Pending', approver: await nextApprover('region', row), stateAuto: true };
+    if (session.level === 'division' || session.level === 'quick') return { status: 'Pending', approver: await nextApprover('state', row) };
     const m = {
       quick: ['crsApprovalQuick', 'state'], division: ['crsApprovalDiv', 'state'],
       state: ['crsApprovalState', 'region'], region: ['crsApprovalReg', 'country']
@@ -4424,8 +4464,9 @@ function createServer(DB, env) {
       Object.assign(doc, row);
       if (nc) doc.courseName = 'None';
       doc.remark = crsRemark(doc.courseType, doc.courseName, doc.shuraka);
-      const appr = crsApproval(session, controls);
+      const appr = await crsApproval(session, controls, row);
       doc.status = appr.status; doc.approver = appr.approver; doc.reviewedBy = ''; doc.reviewedAt = '';
+      if (appr.regionAuto) { doc.revRegion = session.userId || ''; doc.revRegionAt = fmtTs(env.now()); }
       if (appr.stateAuto) { doc.revState = session.userId || ''; doc.revStateAt = fmtTs(env.now()); }
       if (appr.auto) { doc.apprBy = session.userId || ''; doc.apprAt = fmtTs(env.now()); }
 
@@ -4489,11 +4530,11 @@ function createServer(DB, env) {
     if (lv === 'region') { upd.revRegion = who; upd.revRegionAt = nowTs; }
     let next = '';
     if (!ok) upd.status = 'Rejected';
-    else if (lv === 'state') { upd.status = 'Pending'; upd.approver = 'region'; next = 'Ab ye Region ke approve ke liye gayi.'; }
+    else if (lv === 'state') { upd.status = 'Pending'; upd.approver = await nextApprover('region', r); next = 'Ab ye ' + capFirst(upd.approver) + ' ke approve ke liye gayi.'; }
     else if (lv === 'region') { upd.status = 'Pending'; upd.approver = 'country'; next = 'Ab ye Country (India) ke approve ke liye gayi.'; }
     else { upd.status = 'Approved'; upd.apprBy = who; upd.apprAt = nowTs; }
     await DB.updateDoc('CourseData', id, upd);
-    return { success: true, message: 'Entry ' + (ok ? 'Approve' : 'Reject') + ' ho gayi. ' + next };
+    return { success: true, message: (ok ? (lv === 'country' ? 'Entry Approve ho gayi.' : 'Entry ka Review ho gaya.') : 'Entry Reject ho gayi.') + ' ' + next };
   }
 
   async function approveAllCourses(token) {
