@@ -2496,18 +2496,21 @@ window.Crs = (function () {
     const stx = (S.struct || []).filter(function (r) { return LOC.every(function (k) { return !sel[k] || r[k] === sel[k]; }); });
     const done = {}; ok.forEach(function (r) { done[P(r, LOC)] = 1; });
     (function () {
-      const b = { sub: 0, st: 0, rg: 0, ap: 0, rej: 0 }, has = {};
+      const b = { sub: 0, st: 0, rg: 0, ap: 0, rej: 0 }, has = {}, low = {};
       rows.forEach(function (r) {
         if (r.status === 'Rejected') { b.rej++; return; }
-        has[P(r, LOC)] = 1;
-        if (r.status === 'Approved') b.ap++;
-        else { const a = N(r.approver); if (a === 'country') { if (r.revRegion) b.rg++; else if (r.revState) b.st++; else b.sub++; } else if (a === 'region') { if (r.revState) b.st++; else b.sub++; } else b.sub++; }
+        let k = 0;
+        if (r.status === 'Approved') k = 3;
+        else { const a = N(r.approver); if (a === 'country') k = r.revRegion ? 2 : (r.revState ? 1 : 0); else if (a === 'region') k = r.revState ? 1 : 0; }
+        const d = P(r, LOC); has[d] = 1;
+        low[d] = low[d] === undefined ? k : Math.min(low[d], k);
       });
+      Object.keys(low).forEach(function (d) { const k = low[d]; if (k === 3) b.ap++; else if (k === 2) b.rg++; else if (k === 1) b.st++; else b.sub++; });
       const pd = stx.filter(function (r) { return !has[P(r, LOC)]; }).length, tot = pd + b.sub + b.st + b.rg + b.ap;
-      const pc = function (n) { return (tot ? Math.round(n * 1000 / tot) / 10 : 0) + '% of reports'; };
+      const pc = function (n) { return (tot ? Math.round(n * 1000 / tot) / 10 : 0) + '% of districts'; };
       const cd = function (l, n, ac, rgb) { return '<div class="dash-card" style="--ac:' + ac + ';--acr:' + rgb + '"><div class="dash-card-title">' + l + '</div><div class="dash-card-num" style="margin-bottom:8px">' + n + '</div><div class="dash-card-row"><span>' + pc(n) + '</span></div></div>'; };
       grid($c('rs'), cd('Pending', pd, '#DC2626', '220,38,38') + cd('Submitted', b.sub, '#D97706', '217,119,6') + cd('Reviewed by State', b.st, '#16A34A', '22,163,74') + cd('Reviewed by Region', b.rg, '#0D9488', '13,148,136') + cd('Approved', b.ap, '#65A30D', '101,163,13'), 5);
-      $c('rsn').textContent = 'Pending = jin districts ki entry abhi nahi hui. Baaki cards entries ginte hain, aur ek entry ek hi card me aati hai (Submitted \u2192 Reviewed by State \u2192 Reviewed by Region \u2192 Approved).' + (b.rej ? ' Rejected: ' + b.rej + ' (upar ke cards me shamil nahi).' : '');
+      $c('rsn').textContent = 'Ye ginti districts ki hai (kul ' + tot + '). Pending = jis district ki koi entry nahi hui. Agar ek district me kai courses hain, to wo district tab hi aage ke card me ginega jab uski saari entries us stage tak pahunch jayein (Submitted \u2192 Reviewed by State \u2192 Reviewed by Region \u2192 Approved).' + (b.rej ? ' Rejected entries: ' + b.rej + ' (ginti me shamil nahi).' : '');
     })();
     S.cvx = {};
     const firstCard = isAdm() ? 0 : ({ state: 1, division: 2, quick: 2, district: 3, alaqa: 3 })[S.level] || 0;
